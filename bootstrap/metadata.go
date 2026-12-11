@@ -12,8 +12,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/cloudflare/cloudflared/client"
-	"github.com/cloudflare/cloudflared/connection"
+	"github.com/jpillora/cloudflared/client"
+	"github.com/jpillora/cloudflared/connection"
 )
 
 const (

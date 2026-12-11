@@ -15,8 +15,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v2"
 
-	"github.com/cloudflare/cloudflared/ingress"
-	"github.com/cloudflare/cloudflared/quicktunnelauth"
+	"github.com/jpillora/cloudflared/ingress"
+	"github.com/jpillora/cloudflared/quicktunnelauth"
 )
 
 func TestProvisionQuickTunnel(t *testing.T) {

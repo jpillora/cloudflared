@@ -13,8 +13,8 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/require"
 
-	"github.com/cloudflare/cloudflared/client"
-	"github.com/cloudflare/cloudflared/connection"
+	"github.com/jpillora/cloudflared/client"
+	"github.com/jpillora/cloudflared/connection"
 )
 
 func TestBootstrapAttemptOutcomes(t *testing.T) {

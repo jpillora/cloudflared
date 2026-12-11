@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v2"
 
-	cfdflags "github.com/cloudflare/cloudflared/cmd/cloudflared/flags"
+	cfdflags "github.com/jpillora/cloudflared/cmd/cloudflared/flags"
 )
 
 func TestLogClientOptionsRedactsAllowedMail(t *testing.T) {

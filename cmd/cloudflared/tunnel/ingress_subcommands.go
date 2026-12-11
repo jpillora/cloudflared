@@ -6,9 +6,9 @@ import (
 	"io"
 	"net/url"
 
-	"github.com/cloudflare/cloudflared/cmd/cloudflared/cliutil"
-	"github.com/cloudflare/cloudflared/config"
-	"github.com/cloudflare/cloudflared/ingress"
+	"github.com/jpillora/cloudflared/cmd/cloudflared/cliutil"
+	"github.com/jpillora/cloudflared/config"
+	"github.com/jpillora/cloudflared/ingress"
 
 	"github.com/pkg/errors"
 	"github.com/urfave/cli/v2"

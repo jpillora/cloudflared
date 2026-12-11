@@ -8,8 +8,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/cloudflare/cloudflared/connection"
-	"github.com/cloudflare/cloudflared/retry"
+	"github.com/jpillora/cloudflared/connection"
+	"github.com/jpillora/cloudflared/retry"
 )
 
 func TestClassifyTunnelServeError(t *testing.T) {

@@ -9,9 +9,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/cloudflare/cloudflared/connection"
-	"github.com/cloudflare/cloudflared/retry"
-	"github.com/cloudflare/cloudflared/signal"
+	"github.com/jpillora/cloudflared/connection"
+	"github.com/jpillora/cloudflared/retry"
+	"github.com/jpillora/cloudflared/signal"
 )
 
 type connectionGroupTestServer func(context.Context, uint8, *protocolFallback, *signal.Signal) error

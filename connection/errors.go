@@ -6,7 +6,7 @@ import (
 
 	"github.com/quic-go/quic-go"
 
-	tunnelpogs "github.com/cloudflare/cloudflared/tunnelrpc/pogs"
+	tunnelpogs "github.com/jpillora/cloudflared/tunnelrpc/pogs"
 )
 
 const (

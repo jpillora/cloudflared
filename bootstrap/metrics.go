@@ -9,7 +9,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 
-	"github.com/cloudflare/cloudflared/connection"
+	"github.com/jpillora/cloudflared/connection"
 )
 
 type bootstrapOperation string

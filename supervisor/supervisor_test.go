@@ -16,13 +16,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/cloudflare/cloudflared/bootstrap"
-	"github.com/cloudflare/cloudflared/client"
-	"github.com/cloudflare/cloudflared/connection"
-	"github.com/cloudflare/cloudflared/features"
-	"github.com/cloudflare/cloudflared/ingress/origins"
-	"github.com/cloudflare/cloudflared/signal"
-	"github.com/cloudflare/cloudflared/tlsconfig"
+	"github.com/jpillora/cloudflared/bootstrap"
+	"github.com/jpillora/cloudflared/client"
+	"github.com/jpillora/cloudflared/connection"
+	"github.com/jpillora/cloudflared/features"
+	"github.com/jpillora/cloudflared/ingress/origins"
+	"github.com/jpillora/cloudflared/signal"
+	"github.com/jpillora/cloudflared/tlsconfig"
 )
 
 type bootstrapFetcherFunc func(context.Context, connection.Credentials, *client.Config, ...connection.Protocol) (*bootstrap.Response, error)

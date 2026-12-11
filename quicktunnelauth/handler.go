@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/cloudflare/cloudflared/connection"
+	"github.com/jpillora/cloudflared/connection"
 )
 
 const (

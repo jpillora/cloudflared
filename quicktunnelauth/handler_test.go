@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/cloudflare/cloudflared/connection"
+	"github.com/jpillora/cloudflared/connection"
 )
 
 func TestNewQuickTunnelAuthHandlerRejectsNilStateManager(t *testing.T) {

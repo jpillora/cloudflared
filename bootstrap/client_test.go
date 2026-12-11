@@ -18,9 +18,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/cloudflare/cloudflared/client"
-	"github.com/cloudflare/cloudflared/connection"
-	"github.com/cloudflare/cloudflared/credentials"
+	"github.com/jpillora/cloudflared/client"
+	"github.com/jpillora/cloudflared/connection"
+	"github.com/jpillora/cloudflared/credentials"
 )
 
 type fetchTestCase struct {

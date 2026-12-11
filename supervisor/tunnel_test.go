@@ -19,15 +19,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/cloudflare/cloudflared/client"
-	"github.com/cloudflare/cloudflared/connection"
-	"github.com/cloudflare/cloudflared/edgediscovery"
-	"github.com/cloudflare/cloudflared/features"
-	"github.com/cloudflare/cloudflared/retry"
-	"github.com/cloudflare/cloudflared/signal"
-	"github.com/cloudflare/cloudflared/tunnelrpc"
-	"github.com/cloudflare/cloudflared/tunnelrpc/pogs"
-	"github.com/cloudflare/cloudflared/tunnelstate"
+	"github.com/jpillora/cloudflared/client"
+	"github.com/jpillora/cloudflared/connection"
+	"github.com/jpillora/cloudflared/edgediscovery"
+	"github.com/jpillora/cloudflared/features"
+	"github.com/jpillora/cloudflared/retry"
+	"github.com/jpillora/cloudflared/signal"
+	"github.com/jpillora/cloudflared/tunnelrpc"
+	"github.com/jpillora/cloudflared/tunnelrpc/pogs"
+	"github.com/jpillora/cloudflared/tunnelstate"
 )
 
 type tunnelTestFeatures struct {

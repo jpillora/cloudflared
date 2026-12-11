@@ -9,8 +9,8 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"github.com/cloudflare/cloudflared/credentials"
-	"github.com/cloudflare/cloudflared/retry"
+	"github.com/jpillora/cloudflared/credentials"
+	"github.com/jpillora/cloudflared/retry"
 )
 
 const (

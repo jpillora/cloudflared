@@ -5,7 +5,7 @@ import (
 
 	"github.com/quic-go/quic-go"
 
-	cfdquic "github.com/cloudflare/cloudflared/quic"
+	cfdquic "github.com/jpillora/cloudflared/quic"
 )
 
 // QUICConfigOptions contains the configurable edge QUIC transport settings.
