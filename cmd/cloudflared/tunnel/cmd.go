@@ -324,13 +324,19 @@ func StartServer(
 	info *cliutil.BuildInfo,
 	namedTunnel *connection.TunnelProperties,
 	log *zerolog.Logger,
+	embedOpts ...EmbedServerOption,
 ) error {
-	err := sentry.Init(sentry.ClientOptions{
-		Dsn:     sentryDSN,
-		Release: c.App.Version,
-	})
-	if err != nil {
-		return err
+	var emb embedServerOptions
+	for _, opt := range embedOpts {
+		opt(&emb)
+	}
+	if !emb.embedded {
+		if err := sentry.Init(sentry.ClientOptions{
+			Dsn:     sentryDSN,
+			Release: c.App.Version,
+		}); err != nil {
+			return err
+		}
 	}
 	var wg sync.WaitGroup
 	listeners := gracenet.Net{}
@@ -383,28 +389,34 @@ func StartServer(
 	ctx, cancel := context.WithCancel(c.Context)
 	defer cancel()
 
-	go waitForSignal(graceShutdownC, log)
-
+	var gracefulShutdown <-chan struct{}
 	connectedSignal := signal.New(make(chan struct{}))
-	go notifySystemd(connectedSignal)
-	if c.IsSet("pidfile") {
-		go writePidFile(connectedSignal, c.String("pidfile"), log)
-	}
+	if !emb.embedded {
+		gracefulShutdown = graceShutdownC
+		go waitForSignal(graceShutdownC, log)
+		go notifySystemd(connectedSignal)
+		if c.IsSet("pidfile") {
+			go writePidFile(connectedSignal, c.String("pidfile"), log)
+		}
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		autoupdater := updater.NewAutoUpdater(
-			c.Bool(cfdflags.NoAutoUpdate), c.Duration(cfdflags.AutoUpdateFreq), &listeners, log,
-		)
-		errC <- autoupdater.Run(ctx)
-	}()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			autoupdater := updater.NewAutoUpdater(
+				c.Bool(cfdflags.NoAutoUpdate), c.Duration(cfdflags.AutoUpdateFreq), &listeners, log,
+			)
+			errC <- autoupdater.Run(ctx)
+		}()
+	}
 
 	if namedTunnel == nil {
 		return fmt.Errorf("namedTunnel is nil")
 	}
 
 	observer := connection.NewObserver(log)
+	if emb.sink != nil {
+		observer.RegisterSink(emb.sink)
+	}
 
 	// Send Quick Tunnel URL to UI if applicable
 	if namedTunnel.IsQuickTunnel() {
@@ -459,6 +471,7 @@ func StartServer(
 		logger.ManagementLogger,
 	)
 	internalRules := []ingress.Rule{ingress.NewManagementRule(mgmt)}
+	orchestratorConfig.IgnoreRemoteConfig = emb.localOrigin
 	orchestrator, err := orchestration.NewOrchestratorWithHTTPRequestAuthorizer(
 		ctx,
 		orchestratorConfig,
@@ -470,17 +483,21 @@ func StartServer(
 	if err != nil {
 		return err
 	}
-
-	metricsListener, err := metrics.CreateMetricsListener(&listeners, c.String("metrics"))
-	if err != nil {
-		log.Err(err).Msg("Error opening metrics server listener")
-		return errors.Wrap(err, "Error opening metrics server listener")
+	if emb.onConfig != nil {
+		emb.onConfig(orchestrator.GetReportedConfigJSON)
 	}
 
-	defer func() { _ = metricsListener.Close() }()
-	wg.Add(1)
+	var metricsListener net.Listener
+	if metricsAddr, enabled := emb.metricsAddress(c); enabled {
+		metricsListener, err = metrics.CreateMetricsListener(&listeners, metricsAddr)
+		if err != nil {
+			log.Err(err).Msg("Error opening metrics server listener")
+			return errors.Wrap(err, "Error opening metrics server listener")
+		}
+		defer func() { _ = metricsListener.Close() }()
+	}
 
-	go func() {
+	serveMetrics := func() {
 		defer wg.Done()
 		tracker := tunnelstate.NewConnTracker(log)
 		observer.RegisterSink(tracker)
@@ -497,7 +514,7 @@ func StartServer(
 		diagnosticHandler := diagnostic.NewDiagnosticHandler(
 			log,
 			0,
-			diagnostic.NewSystemCollectorImpl(buildInfo.CloudflaredVersion),
+			diagnostic.NewSystemCollectorImpl(info.CloudflaredVersion),
 			tunnelConfig.NamedTunnel.Credentials.TunnelID,
 			connectorID,
 			tracker,
@@ -512,7 +529,11 @@ func StartServer(
 			Orchestrator:        orchestrator,
 		}
 		errC <- metrics.ServeMetrics(metricsListener, ctx, metricsConfig, log)
-	}()
+	}
+	if metricsListener != nil {
+		wg.Add(1)
+		go serveMetrics()
+	}
 
 	wg.Add(1)
 	go func() {
@@ -520,14 +541,14 @@ func StartServer(
 			wg.Done()
 			log.Info().Msg("Tunnel server stopped")
 		}()
-		errC <- supervisor.StartTunnelDaemon(ctx, tunnelConfig, orchestrator, connectedSignal, graceShutdownC)
+		errC <- supervisor.StartTunnelDaemon(ctx, tunnelConfig, orchestrator, connectedSignal, gracefulShutdown)
 	}()
 
 	gracePeriod, err := gracePeriod(c)
 	if err != nil {
 		return err
 	}
-	return waitToShutdown(&wg, cancel, errC, graceShutdownC, gracePeriod, log)
+	return waitToShutdown(&wg, cancel, errC, gracefulShutdown, gracePeriod, log)
 }
 
 // runPrechecks executes connectivity pre-checks and logs the results.

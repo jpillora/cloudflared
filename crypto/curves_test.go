@@ -4,7 +4,6 @@ import (
 	"crypto/tls"
 	"net/http"
 	"net/http/httptest"
-	"runtime"
 	"slices"
 	"testing"
 
@@ -101,26 +100,18 @@ func runClientServerHandshake(t *testing.T, curves []tls.CurveID) []tls.CurveID 
 	return advertisedCurves
 }
 
-// TestSupportedCurvesNegotiation verifies that the curves returned by
-// GetCurvePreferences survive a real TLS handshake unchanged, i.e. the
-// standard library advertises exactly the curves we expect. Currently only
-// PostQuantumPrefer is exercised because PostQuantumStrict would cause the
-// handshake to fail against httptest servers that do not support
-// X25519MLKEM768 server-side.
+// TestSupportedCurvesNegotiation checks the ClientHello for PostQuantumPrefer.
+// Support for the legacy draft curve depends on the Go toolchain.
 func TestSupportedCurvesNegotiation(t *testing.T) {
 	t.Parallel()
-	for _, tcase := range []features.PostQuantumMode{features.PostQuantumPrefer} {
-		curves, err := getCurvePreferences(tcase)
-		require.NoError(t, err)
-		advertisedCurves := runClientServerHandshake(t, curves)
-		require.True(t, slices.Contains(advertisedCurves, tls.CurveP256))
-		require.True(t, slices.Contains(advertisedCurves, tls.X25519MLKEM768))
-		expectedLength := 2
-		if runtime.GOOS == "linux" {
-			// P256Kyber768Draft00 only exists in linux
-			require.True(t, slices.Contains(advertisedCurves, P256Kyber768Draft00))
-			expectedLength = 3
-		}
-		require.Len(t, advertisedCurves, expectedLength)
+
+	probe := runClientServerHandshake(t, []tls.CurveID{tls.CurveP256, P256Kyber768Draft00})
+	expected := []tls.CurveID{tls.CurveP256, tls.X25519MLKEM768}
+	if slices.Contains(probe, P256Kyber768Draft00) {
+		expected = append(expected, P256Kyber768Draft00)
 	}
+
+	curves, err := getCurvePreferences(features.PostQuantumPrefer)
+	require.NoError(t, err)
+	require.ElementsMatch(t, expected, runClientServerHandshake(t, curves))
 }

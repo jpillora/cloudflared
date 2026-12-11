@@ -232,7 +232,7 @@ func createFileWriter(config FileConfig) (io.Writer, error) {
 
 func createDirFile(config FileConfig) (io.Writer, error) {
 	if config.Dirname != "" {
-		err := os.MkdirAll(config.Dirname, dirPermMode)
+		err := os.MkdirAll(config.Dirname, dirPermMode) //nolint:gosec // Keep the existing log directory mode, which grants traversal only to the owner.
 
 		if err != nil {
 			return nil, fmt.Errorf("unable to create directories for new logfile: %s", err)
@@ -252,7 +252,7 @@ func createDirFile(config FileConfig) (io.Writer, error) {
 
 func createRollingLogger(config RollingConfig) (io.Writer, error) {
 	rotatingFileInit.once.Do(func() {
-		if err := os.MkdirAll(config.Dirname, dirPermMode); err != nil {
+		if err := os.MkdirAll(config.Dirname, dirPermMode); err != nil { //nolint:gosec // Keep the existing log directory mode, which grants traversal only to the owner.
 			rotatingFileInit.creationError = err
 			return
 		}

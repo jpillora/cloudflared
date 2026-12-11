@@ -2,6 +2,7 @@ package tunnel
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -134,60 +135,14 @@ func RunQuickTunnel(sc *subcommandContext) error {
 		}
 	}
 
-	client := http.Client{
-		Transport: &http.Transport{
-			TLSHandshakeTimeout:   httpTimeout,
-			ResponseHeaderTimeout: httpTimeout,
-		},
-		Timeout: httpTimeout,
-	}
-	reqBody := buildQuickTunnelRequestBody(isProtected)
-	req, err := http.NewRequest(http.MethodPost, fmt.Sprintf("%s/tunnel", sc.c.String("quick-service")), bytes.NewReader(reqBody))
-	if err != nil {
-		return errors.Wrap(err, "failed to build quick tunnel request")
-	}
-	req.Header.Add("Content-Type", "application/json")
-	req.Header.Add("User-Agent", buildInfo.UserAgent())
-
-	resp, err := client.Do(req) //nolint:gosec // The quick-service endpoint is an explicit configuration value, and this request intentionally provisions the tunnel there.
-	if err != nil {
-		return errors.Wrap(err, "failed to request quick Tunnel")
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	respBody, err := readQuickTunnelProvisioningResponse(resp.Body)
+	tunnel, err := provisionQuickTunnel(sc.c.Context, sc.c.String("quick-service"), buildInfo.UserAgent(), buildQuickTunnelRequestBody(isProtected))
 	if err != nil {
 		return err
-	}
-
-	data, err := decodeQuickTunnelProvisioningResponse(resp.StatusCode, respBody)
-	if err != nil {
-		return err
-	}
-
-	// TODO(TUN-10791): Add CLI-level coverage that provisioning errors are logged to users.
-	if len(data.Errors) > 0 {
-		return fmt.Errorf("quick tunnel provisioning failed: %s", formatQuickTunnelErrors(data.Errors))
-	}
-
-	if !data.Success {
-		return errors.New("quick tunnel provisioning failed")
-	}
-
-	tunnelID, err := uuid.Parse(data.Result.ID)
-	if err != nil {
-		return errors.Wrap(err, "failed to parse quick Tunnel ID")
-	}
-
-	credentials := connection.Credentials{
-		AccountTag:   data.Result.AccountTag,
-		TunnelSecret: data.Result.Secret,
-		TunnelID:     tunnelID,
 	}
 
 	var quickTunnelAuthorizer connection.HTTPRequestAuthorizer
 	if recipientPolicy != nil {
-		stateManager, err := quicktunnelauth.NewQuickTunnelAuthStateManager(data.Result.Hostname)
+		stateManager, err := quicktunnelauth.NewQuickTunnelAuthStateManager(tunnel.QuickTunnelUrl)
 		if err != nil {
 			return fmt.Errorf("initialize Quick Tunnel authentication state: %w", err)
 		}
@@ -211,22 +166,70 @@ func RunQuickTunnel(sc *subcommandContext) error {
 		}
 	}
 
-	quickTunnelURL := normalizeQuickTunnelURL(data.Result.Hostname)
+	quickTunnelURL := normalizeQuickTunnelURL(tunnel.QuickTunnelUrl)
 	cliutil.LogTable(sc.log, quickTunnelStartupLines(isProtected, quickTunnelURL, localOrigin, recipientPolicy))
 
 	// Override the number of connections used. Quick tunnels shouldn't be used for production usage,
 	// so, use a single connection instead.
 	_ = sc.c.Set(flags.HaConnections, "1")
-	return StartServer(
-		sc.c,
-		buildInfo,
-		&connection.TunnelProperties{
-			Credentials:           credentials,
-			QuickTunnelUrl:        data.Result.Hostname,
-			QuickTunnelAuthorizer: quickTunnelAuthorizer,
+	tunnel.QuickTunnelAuthorizer = quickTunnelAuthorizer
+	return StartServer(sc.c, buildInfo, tunnel, sc.log)
+}
+
+func provisionQuickTunnel(ctx context.Context, serviceURL, userAgent string, requestBody []byte) (*connection.TunnelProperties, error) {
+	client := http.Client{
+		Transport: &http.Transport{
+			TLSHandshakeTimeout:   httpTimeout,
+			ResponseHeaderTimeout: httpTimeout,
 		},
-		sc.log,
-	)
+		Timeout: httpTimeout,
+	}
+	defer client.CloseIdleConnections()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s/tunnel", serviceURL), bytes.NewReader(requestBody))
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to build quick tunnel request")
+	}
+	req.Header.Add("Content-Type", "application/json")
+	req.Header.Add("User-Agent", userAgent)
+
+	resp, err := client.Do(req) //nolint:gosec // The quick-service endpoint is an explicit configuration value, and this request intentionally provisions the tunnel there.
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to request quick Tunnel")
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	respBody, err := readQuickTunnelProvisioningResponse(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+
+	data, err := decodeQuickTunnelProvisioningResponse(resp.StatusCode, respBody)
+	if err != nil {
+		return nil, err
+	}
+
+	// TODO(TUN-10791): Add CLI-level coverage that provisioning errors are logged to users.
+	if len(data.Errors) > 0 {
+		return nil, fmt.Errorf("quick tunnel provisioning failed: %s", formatQuickTunnelErrors(data.Errors))
+	}
+
+	if !data.Success {
+		return nil, errors.New("quick tunnel provisioning failed")
+	}
+
+	tunnelID, err := uuid.Parse(data.Result.ID)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to parse quick Tunnel ID")
+	}
+
+	return &connection.TunnelProperties{
+		Credentials: connection.Credentials{
+			AccountTag:   data.Result.AccountTag,
+			TunnelSecret: data.Result.Secret,
+			TunnelID:     tunnelID,
+		},
+		QuickTunnelUrl: data.Result.Hostname,
+	}, nil
 }
 
 func readQuickTunnelProvisioningResponse(body io.Reader) ([]byte, error) {

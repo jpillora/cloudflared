@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"flag"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v2"
@@ -15,6 +18,43 @@ import (
 	"github.com/cloudflare/cloudflared/ingress"
 	"github.com/cloudflare/cloudflared/quicktunnelauth"
 )
+
+func TestProvisionQuickTunnel(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		body []byte
+	}{
+		{name: "public"},
+		{name: "protected", body: buildQuickTunnelRequestBody(true)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			id := uuid.New()
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, http.MethodPost, r.Method)
+				assert.Equal(t, "/tunnel", r.URL.Path)
+				assert.Equal(t, "test-client", r.UserAgent())
+				body, err := io.ReadAll(r.Body)
+				assert.NoError(t, err)
+				assert.Equal(t, string(tc.body), string(body))
+				assert.NoError(t, json.NewEncoder(w).Encode(QuickTunnelResponse{
+					Success: true,
+					Result:  QuickTunnel{ID: id.String(), Hostname: "test.example.com", AccountTag: "test-account"},
+				}))
+			}))
+			t.Cleanup(server.Close)
+
+			tunnel, err := provisionQuickTunnel(t.Context(), server.URL, "test-client", tc.body)
+			require.NoError(t, err)
+			assert.Equal(t, id, tunnel.Credentials.TunnelID)
+			assert.Equal(t, "test-account", tunnel.Credentials.AccountTag)
+			assert.Equal(t, "test.example.com", tunnel.QuickTunnelUrl)
+		})
+	}
+}
 
 func TestBuildQuickTunnelRequestBody_PublicMode(t *testing.T) {
 	t.Parallel()

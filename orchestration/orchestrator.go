@@ -48,6 +48,10 @@ type Orchestrator struct {
 	shutdownC <-chan struct{}
 	// Closing proxyShutdownC will close the previous proxy
 	proxyShutdownC chan<- struct{}
+
+	// With a local origin, retain the last valid edge configuration for display.
+	reportedIngress *ingress.Ingress
+	reportedVersion int32
 }
 
 func NewOrchestrator(ctx context.Context,
@@ -104,6 +108,18 @@ func newOrchestrator(
 func (o *Orchestrator) UpdateConfig(version int32, config []byte) *pogs.UpdateConfigurationResponse {
 	o.lock.Lock()
 	defer o.lock.Unlock()
+
+	if o.config.IgnoreRemoteConfig {
+		var newConf newRemoteConfig
+		if err := json.Unmarshal(config, &newConf); err == nil {
+			o.reportedIngress = &newConf.Ingress
+			o.reportedVersion = version
+		}
+		o.log.Debug().
+			Int32("version", version).
+			Msg("Ignoring remote configuration; local origin override in effect")
+		return &pogs.UpdateConfigurationResponse{LastAppliedVersion: o.currentVersion}
+	}
 
 	if o.currentVersion >= version {
 		o.log.Debug().
@@ -256,6 +272,22 @@ func (o *Orchestrator) GetConfigJSON() ([]byte, error) {
 func (o *Orchestrator) GetVersionedConfigJSON() ([]byte, error) {
 	o.lock.RLock()
 	defer o.lock.RUnlock()
+	return o.versionedConfigJSON(o.currentVersion, o.config.Ingress)
+}
+
+// GetReportedConfigJSON reports the routes sent by the edge for display when a
+// local origin is active. Until an edge configuration arrives, it returns the
+// applied configuration.
+func (o *Orchestrator) GetReportedConfigJSON() ([]byte, error) {
+	o.lock.RLock()
+	defer o.lock.RUnlock()
+	if o.reportedIngress != nil {
+		return o.versionedConfigJSON(o.reportedVersion, o.reportedIngress)
+	}
+	return o.versionedConfigJSON(o.currentVersion, o.config.Ingress)
+}
+
+func (o *Orchestrator) versionedConfigJSON(version int32, ingressConfig *ingress.Ingress) ([]byte, error) {
 	var currentConfiguration = struct {
 		Version int32 `json:"version"`
 		Config  struct {
@@ -264,15 +296,15 @@ func (o *Orchestrator) GetVersionedConfigJSON() ([]byte, error) {
 			OriginRequest ingress.OriginRequestConfig `json:"originRequest"`
 		} `json:"config"`
 	}{
-		Version: o.currentVersion,
+		Version: version,
 		Config: struct {
 			Ingress       []ingress.Rule              `json:"ingress"`
 			WarpRouting   config.WarpRoutingConfig    `json:"warp-routing"`
 			OriginRequest ingress.OriginRequestConfig `json:"originRequest"`
 		}{
-			Ingress:       o.config.Ingress.Rules,
+			Ingress:       ingressConfig.Rules,
 			WarpRouting:   o.config.WarpRouting.RawConfig(),
-			OriginRequest: o.config.Ingress.Defaults,
+			OriginRequest: ingressConfig.Defaults,
 		},
 	}
 	return json.Marshal(currentConfiguration)

@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"math/big"
 	"net"
@@ -114,12 +115,16 @@ func TestDatagram(t *testing.T) {
 }
 
 func testDatagram(t *testing.T, version uint8, sessionToPayloads []*packet.Session, packets []packet.ICMP) {
+	// The loopback test exercises maximum-size datagrams from the first packet.
+	// Leave room for QUIC headers without waiting for path MTU discovery.
 	quicConfig := &quic.Config{
-		KeepAlivePeriod: 5 * time.Millisecond,
-		EnableDatagrams: true,
+		KeepAlivePeriod:         5 * time.Millisecond,
+		EnableDatagrams:         true,
+		InitialPacketSize:       MaxDatagramFrameSize + 64,
+		DisablePathMTUDiscovery: true,
 	}
 	quicListener := newQUICListener(t, quicConfig)
-	defer quicListener.Close()
+	defer func() { _ = quicListener.Close() }()
 
 	logger := zerolog.Nop()
 
@@ -133,6 +138,15 @@ func testDatagram(t *testing.T, version uint8, sessionToPayloads []*packet.Sessi
 	}
 
 	errGroup, ctx := errgroup.WithContext(context.Background())
+	receiveUntilPeerCloses := func(muxer interface{ ServeReceive(context.Context) error }) error {
+		err := muxer.ServeReceive(ctx)
+		var closeErr *quic.ApplicationError
+		if errors.As(err, &closeErr) && closeErr.ErrorCode == 0 {
+			return nil
+		}
+		return err
+	}
+
 	// Run edge side of datagram muxer
 	errGroup.Go(func() error {
 		// Accept quic connection
@@ -146,10 +160,14 @@ func testDatagram(t *testing.T, version uint8, sessionToPayloads []*packet.Sessi
 		switch version {
 		case 1:
 			muxer := NewDatagramMuxer(quicSession, &logger, sessionDemuxChan)
-			muxer.ServeReceive(ctx)
+			if err := receiveUntilPeerCloses(muxer); err != nil {
+				return err
+			}
 		case 2:
 			muxer := NewDatagramMuxerV2(quicSession, &logger, sessionDemuxChan)
-			muxer.ServeReceive(ctx)
+			if err := receiveUntilPeerCloses(muxer); err != nil {
+				return err
+			}
 
 			for _, pk := range packets {
 				received, err := muxer.ReceivePacket(ctx)
@@ -167,8 +185,12 @@ func testDatagram(t *testing.T, version uint8, sessionToPayloads []*packet.Sessi
 		}
 
 		for _, expectedPayload := range sessionToPayloads {
-			actualPayload := <-sessionDemuxChan
-			require.Equal(t, expectedPayload, actualPayload)
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case actualPayload := <-sessionDemuxChan:
+				require.Equal(t, expectedPayload, actualPayload)
+			}
 		}
 		return nil
 	})
@@ -177,7 +199,7 @@ func testDatagram(t *testing.T, version uint8, sessionToPayloads []*packet.Sessi
 	// Run cloudflared side of datagram muxer
 	errGroup.Go(func() error {
 		tlsClientConfig := &tls.Config{
-			InsecureSkipVerify: true,
+			InsecureSkipVerify: true, //nolint:gosec // The loopback test listener uses a self-signed certificate.
 			NextProtos:         []string{"argotunnel"},
 		}
 		ctx, cancel := context.WithCancel(context.Background())
@@ -186,13 +208,11 @@ func testDatagram(t *testing.T, version uint8, sessionToPayloads []*packet.Sessi
 		// https://github.com/quic-go/quic-go/issues/3793 MTU discovery is disabled on OSX for dual stack listeners
 		udpConn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4zero, Port: 0})
 		require.NoError(t, err)
+		defer func() { _ = udpConn.Close() }()
 		// Establish quic connection
 		quicSession, err := quic.DialEarly(ctx, udpConn, quicListener.Addr(), tlsClientConfig, quicConfig)
 		require.NoError(t, err)
-		defer quicSession.CloseWithError(0, "")
-
-		// Wait a few milliseconds for MTU discovery to take place
-		time.Sleep(time.Millisecond * 100)
+		defer func() { _ = quicSession.CloseWithError(0, "") }()
 
 		var muxer BaseDatagramMuxer
 		switch version {
@@ -221,7 +241,9 @@ func testDatagram(t *testing.T, version uint8, sessionToPayloads []*packet.Sessi
 		}
 
 		for _, session := range sessionToPayloads {
-			require.NoError(t, muxer.SendToSession(session))
+			if err := muxer.SendToSession(session); err != nil {
+				return err
+			}
 		}
 		// Payload larger than transport MTU, should not be sent
 		require.Error(t, muxer.SendToSession(&packet.Session{
@@ -267,7 +289,7 @@ func validateICMP(t *testing.T, expected, actual *packet.ICMP) {
 func validateTracingSpans(t *testing.T, receivedPacket Packet, expectedSpan *TracingSpanPacket) {
 	require.Equal(t, DatagramTypeTracingSpan, receivedPacket.Type())
 	tracingSpans := receivedPacket.(*TracingSpanPacket)
-	require.Equal(t, tracingSpans, expectedSpan)
+	require.Equal(t, expectedSpan, tracingSpans)
 }
 
 func newQUICListener(t *testing.T, config *quic.Config) *quic.Listener {
@@ -281,7 +303,7 @@ func newQUICListener(t *testing.T, config *quic.Config) *quic.Listener {
 }
 
 func generateTLSConfig() *tls.Config {
-	key, err := rsa.GenerateKey(rand.Reader, 1024)
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		panic(err)
 	}
